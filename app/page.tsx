@@ -12,11 +12,11 @@ type Course = {
   credits: number;
 };
 
-type QuizItem = {
+type QuestionCard = {
   id: string;
-  gradeLevel: string;
+  grade: string;
   subject: string;
-  category: string;
+  mode: "self" | "assisted";
   question: string;
   answer: string;
 };
@@ -48,34 +48,54 @@ function neededOnFinal(current: number, weightPct: number, target: number): numb
   return (target - current * (1 - w)) / w;
 }
 
+function buildAssistedQuestions(
+  topicRaw: string,
+  grade: string,
+  subject: string
+): QuestionCard[] {
+  const topic = topicRaw.trim() || "Main Ideas";
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  return [
+    {
+      id: `${stamp}-1`,
+      grade,
+      subject,
+      mode: "assisted",
+      question: `(${grade} ${subject}) What is the main definition or core idea of ${topic}?`,
+      answer: `${topic} is a key concept in ${subject} that explains how the system or rule works in practice.`,
+    },
+    {
+      id: `${stamp}-2`,
+      grade,
+      subject,
+      mode: "assisted",
+      question: `(${grade} ${subject}) Give one real-world example of ${topic}.`,
+      answer: `A clear example of ${topic} shows how it applies outside a textbook problem or test question.`,
+    },
+    {
+      id: `${stamp}-3`,
+      grade,
+      subject,
+      mode: "assisted",
+      question: `(${grade} ${subject}) What is a common mistake students make with ${topic}?`,
+      answer: `Rushing past definitions or skipping steps/evidence when applying ${topic}.`,
+    },
+  ];
+}
+
 const DEFAULT_COURSES: Course[] = [
   { id: "1", name: "Math", currentGrade: 91, finalWeight: 20, targetGrade: 90, credits: 1 },
   { id: "2", name: "English", currentGrade: 88, finalWeight: 20, targetGrade: 90, credits: 1 },
 ];
 
-const DEFAULT_ITEMS: QuizItem[] = [
+const DEFAULT_CARDS: QuestionCard[] = [
   {
-    id: "q1",
-    gradeLevel: "8th Grade",
-    subject: "German",
-    category: "Greetings",
-    question: "Wie geht es dir?",
-    answer: "How are you doing?",
-  },
-  {
-    id: "q2",
-    gradeLevel: "8th Grade",
-    subject: "German",
-    category: "Greetings",
-    question: "Danke schön",
-    answer: "Thank you very much",
-  },
-  {
-    id: "q3",
-    gradeLevel: "8th Grade",
+    id: "init-1",
+    grade: "8th Grade",
     subject: "Science",
-    category: "Cells",
-    question: "What makes energy in a cell?",
+    mode: "self",
+    question: "What organelle makes energy (ATP) in a cell?",
     answer: "Mitochondria",
   },
 ];
@@ -83,16 +103,29 @@ const DEFAULT_ITEMS: QuizItem[] = [
 const DEFAULT_NOTES: NoteItem[] = [
   {
     id: "n1",
-    title: "Quick Study Reminder",
+    title: "Study Checklist",
     subject: "General",
-    body: "Do short focused study blocks and test yourself before checking answers.",
+    body: "Pick grade + subject, generate or write questions, and beat the timer.",
   },
 ];
 
-export default function ScholarOSPage() {
-  const [tab, setTab] = useState<"home" | "quiz" | "notes">("home");
+const GRADES = [
+  "6th Grade",
+  "7th Grade",
+  "8th Grade",
+  "9th Grade",
+  "10th Grade",
+  "11th Grade",
+  "12th Grade",
+  "Early College",
+];
 
-  // GPA & Timer
+const SUBJECTS = ["Math", "Science", "English", "World History", "Civics"];
+
+export default function ScholarOSPage() {
+  const [tab, setTab] = useState<"home" | "setup" | "notes">("home");
+
+  // GPA & Focus Timer
   const [courses, setCourses] = useState<Course[]>(DEFAULT_COURSES);
   const [name, setName] = useState("");
   const [currentGrade, setCurrentGrade] = useState("90");
@@ -102,32 +135,37 @@ export default function ScholarOSPage() {
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [running, setRunning] = useState(false);
 
-  // Grade, Subject & Category Timed Test
-  const [items, setItems] = useState<QuizItem[]>(DEFAULT_ITEMS);
-  const [gradeLevelInput, setGradeLevelInput] = useState("8th Grade");
-  const [subjectInput, setSubjectInput] = useState("German");
-  const [categoryInput, setCategoryInput] = useState("Greetings");
-  const [questionInput, setQuestionInput] = useState("");
-  const [answerInput, setAnswerInput] = useState("");
+  // Test Setup Screen State
+  const [selectedGrade, setSelectedGrade] = useState("8th Grade");
+  const [selectedSubject, setSelectedSubject] = useState("Science");
+  const [setupMode, setSetupMode] = useState<"self" | "assisted">("self");
 
-  const [selectedCategory, setSelectedCategory] = useState("All");
+  // Self Setup inputs
+  const [selfQuestion, setSelfQuestion] = useState("");
+  const [selfAnswer, setSelfAnswer] = useState("");
+
+  // Assisted Setup inputs
+  const [studyTopic, setStudyTopic] = useState("");
+
+  // Question Bank & Active Timed Test
+  const [bank, setBank] = useState<QuestionCard[]>(DEFAULT_CARDS);
   const [testMinutes, setTestMinutes] = useState("3");
   const [testSecondsLeft, setTestSecondsLeft] = useState(0);
   const [testRunning, setTestRunning] = useState(false);
-  const [testQuestions, setTestQuestions] = useState<QuizItem[]>([]);
-  const [testIndex, setTestIndex] = useState(0);
-  const [userAnswer, setUserAnswer] = useState("");
-  const [showTestAnswer, setShowTestAnswer] = useState(false);
+  const [activeTest, setActiveTest] = useState<QuestionCard[]>([]);
+  const [qIndex, setQIndex] = useState(0);
+  const [userGuess, setUserGuess] = useState("");
+  const [revealAnswer, setRevealAnswer] = useState(false);
   const [score, setScore] = useState(0);
-  const [finished, setFinished] = useState(false);
+  const [testDone, setTestDone] = useState(false);
 
   // Notes
   const [notes, setNotes] = useState<NoteItem[]>(DEFAULT_NOTES);
   const [noteTitle, setNoteTitle] = useState("");
-  const [noteSubject, setNoteSubject] = useState("German");
+  const [noteSubject, setNoteSubject] = useState("Science");
   const [noteBody, setNoteBody] = useState("");
 
-  // Ambient Background Music (Web Audio API)
+  // Ambient Background Music
   const [musicOn, setMusicOn] = useState(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const musicTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -139,10 +177,10 @@ export default function ScholarOSPage() {
         const parsed = JSON.parse(c);
         if (Array.isArray(parsed) && parsed.length > 0) setCourses(parsed);
       }
-      const q = localStorage.getItem("scholar_os_quiz_v3");
-      if (q) {
-        const parsed = JSON.parse(q);
-        if (Array.isArray(parsed) && parsed.length > 0) setItems(parsed);
+      const b = localStorage.getItem("scholar_os_bank_v1");
+      if (b) {
+        const parsed = JSON.parse(b);
+        if (Array.isArray(parsed) && parsed.length > 0) setBank(parsed);
       }
       const n = localStorage.getItem("scholar_os_notes_v1");
       if (n) {
@@ -157,8 +195,8 @@ export default function ScholarOSPage() {
   }, [courses]);
 
   useEffect(() => {
-    localStorage.setItem("scholar_os_quiz_v3", JSON.stringify(items));
-  }, [items]);
+    localStorage.setItem("scholar_os_bank_v1", JSON.stringify(bank));
+  }, [bank]);
 
   useEffect(() => {
     localStorage.setItem("scholar_os_notes_v1", JSON.stringify(notes));
@@ -184,7 +222,7 @@ export default function ScholarOSPage() {
       setTestSecondsLeft((s) => {
         if (s <= 1) {
           setTestRunning(false);
-          setFinished(true);
+          setTestDone(true);
           return 0;
         }
         return s - 1;
@@ -195,15 +233,15 @@ export default function ScholarOSPage() {
 
   useEffect(() => {
     function playChord(freqs: number[]) {
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return;
       if (!audioCtxRef.current) {
         audioCtxRef.current = new Ctx();
       }
       const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") {
-        ctx.resume();
-      }
+      if (ctx.state === "suspended") ctx.resume();
       const now = ctx.currentTime;
       freqs.forEach((f) => {
         const osc = ctx.createOscillator();
@@ -222,10 +260,10 @@ export default function ScholarOSPage() {
 
     if (musicOn) {
       const chords = [
-        [220, 261.63, 329.63], // Am
-        [174.61, 220, 261.63], // F
-        [130.81, 196, 246.94], // Cmaj7ish
-        [196, 246.94, 293.66], // G
+        [220, 261.63, 329.63],
+        [174.61, 220, 261.63],
+        [130.81, 196, 246.94],
+        [196, 246.94, 293.66],
       ];
       let step = 0;
       playChord(chords[0]);
@@ -249,8 +287,6 @@ export default function ScholarOSPage() {
     totalCredits
   ).toFixed(2);
 
-  const categories = ["All", ...Array.from(new Set(items.map((item) => item.category)))];
-
   function addCourse(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
@@ -268,56 +304,56 @@ export default function ScholarOSPage() {
     setName("");
   }
 
-  function addQuizItem(e: React.FormEvent) {
+  function handleSelfAdd(e: React.FormEvent) {
     e.preventDefault();
-    if (!questionInput.trim() || !answerInput.trim()) return;
-    const cleanCat = categoryInput.trim() || "General";
-    setItems((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        gradeLevel: gradeLevelInput.trim() || "General",
-        subject: subjectInput.trim() || "General",
-        category: cleanCat,
-        question: questionInput.trim(),
-        answer: answerInput.trim(),
-      },
-    ]);
-    setSelectedCategory(cleanCat);
-    setQuestionInput("");
-    setAnswerInput("");
+    if (!selfQuestion.trim() || !selfAnswer.trim()) return;
+    const newCard: QuestionCard = {
+      id: crypto.randomUUID(),
+      grade: selectedGrade,
+      subject: selectedSubject,
+      mode: "self",
+      question: selfQuestion.trim(),
+      answer: selfAnswer.trim(),
+    };
+    setBank((prev) => [newCard, ...prev]);
+    setSelfQuestion("");
+    setSelfAnswer("");
   }
 
-  function startTimedTest() {
-    const pool =
-      selectedCategory === "All"
-        ? [...items]
-        : items.filter((item) => item.category.toLowerCase() === selectedCategory.toLowerCase());
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
-    }
+  function handleAssistedGenerate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!studyTopic.trim()) return;
+    const generated = buildAssistedQuestions(studyTopic, selectedGrade, selectedSubject);
+    setBank((prev) => [...generated, ...prev]);
+    setStudyTopic("");
+  }
+
+  function launchTimedTest() {
+    const matching = bank.filter(
+      (item) => item.grade === selectedGrade && item.subject === selectedSubject
+    );
+    const pool = matching.length > 0 ? [...matching] : [...bank];
     const minsNum = Math.max(1, Number(testMinutes) || 3);
-    setTestQuestions(pool);
-    setTestIndex(0);
-    setUserAnswer("");
-    setShowTestAnswer(false);
+    setActiveTest(pool);
+    setQIndex(0);
+    setUserGuess("");
+    setRevealAnswer(false);
     setScore(0);
-    setFinished(pool.length === 0);
+    setTestDone(pool.length === 0);
     setTestSecondsLeft(minsNum * 60);
     setTestRunning(pool.length > 0);
   }
 
-  function nextTestQuestion(countedRight: boolean) {
-    const nextScore = countedRight ? score + 1 : score;
+  function submitQuestion(correct: boolean) {
+    const nextScore = correct ? score + 1 : score;
     setScore(nextScore);
-    setUserAnswer("");
-    setShowTestAnswer(false);
-    if (testIndex + 1 >= testQuestions.length) {
+    setUserGuess("");
+    setRevealAnswer(false);
+    if (qIndex + 1 >= activeTest.length) {
       setTestRunning(false);
-      setFinished(true);
+      setTestDone(true);
     } else {
-      setTestIndex((idx) => idx + 1);
+      setQIndex((i) => i + 1);
     }
   }
 
@@ -328,7 +364,7 @@ export default function ScholarOSPage() {
       {
         id: crypto.randomUUID(),
         title: noteTitle.trim() || "Untitled Note",
-        subject: noteSubject.trim() || "General",
+        subject: noteSubject.trim() || selectedSubject,
         body: noteBody.trim(),
       },
       ...prev,
@@ -339,11 +375,13 @@ export default function ScholarOSPage() {
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const secs = String(secondsLeft % 60).padStart(2, "0");
-
   const tMins = String(Math.floor(testSecondsLeft / 60)).padStart(2, "0");
   const tSecs = String(testSecondsLeft % 60).padStart(2, "0");
 
-  const activeTestCard = testQuestions[testIndex];
+  const currentQ = activeTest[qIndex];
+  const matchingCount = bank.filter(
+    (item) => item.grade === selectedGrade && item.subject === selectedSubject
+  ).length;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col md:flex-row">
@@ -362,12 +400,12 @@ export default function ScholarOSPage() {
             </button>
             <button
               type="button"
-              onClick={() => setTab("quiz")}
+              onClick={() => setTab("setup")}
               className={`px-3 py-2 rounded-lg text-sm text-left cursor-pointer ${
-                tab === "quiz" ? "bg-blue-600 text-white font-semibold" : "bg-slate-900 text-slate-300"
+                tab === "setup" ? "bg-blue-600 text-white font-semibold" : "bg-slate-900 text-slate-300"
               }`}
             >
-              Timed Test
+              Test Setup
             </button>
             <button
               type="button"
@@ -407,7 +445,7 @@ export default function ScholarOSPage() {
         </div>
       </aside>
 
-      <main className="flex-1 p-6 md:p-8 max-w-4xl">
+      <main className="flex-1 p-6 md:p-8 max-w-4xl space-y-6">
         {tab === "home" && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="md:col-span-2 bg-slate-900 border border-blue-900/50 rounded-2xl p-5 space-y-4">
@@ -510,143 +548,191 @@ export default function ScholarOSPage() {
           </div>
         )}
 
-        {tab === "quiz" && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Left: Grade, Subject, Category & Question Builder */}
-            <form
-              onSubmit={addQuizItem}
-              className="bg-slate-900 border border-blue-900/50 rounded-2xl p-5 space-y-3"
-            >
-              <div className="font-bold text-blue-200">1. Grade, Subject & Category</div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  placeholder="Grade (e.g., 8th Grade)"
-                  value={gradeLevelInput}
-                  onChange={(e) => setGradeLevelInput(e.target.value)}
-                  className="bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
-                />
-                <input
-                  type="text"
-                  placeholder="Subject (e.g., German)"
-                  value={subjectInput}
-                  onChange={(e) => setSubjectInput(e.target.value)}
-                  className="bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
-                />
+        {tab === "setup" && (
+          <div className="space-y-6">
+            {/* Test Setup Screen */}
+            <div className="bg-slate-900 border border-blue-900/60 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-xl font-bold text-blue-200">Test Setup Screen</h1>
+                <span className="text-xs text-blue-300">
+                  {matchingCount} saved for {selectedGrade} • {selectedSubject}
+                </span>
               </div>
-              <input
-                type="text"
-                placeholder="Category (e.g., Greetings, Algebra)"
-                value={categoryInput}
-                onChange={(e) => setCategoryInput(e.target.value)}
-                className="w-full bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
-              />
-              <input
-                type="text"
-                placeholder="Question"
-                value={questionInput}
-                onChange={(e) => setQuestionInput(e.target.value)}
-                className="w-full bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
-              />
-              <input
-                type="text"
-                placeholder="Answer"
-                value={answerInput}
-                onChange={(e) => setAnswerInput(e.target.value)}
-                className="w-full bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                className="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg py-2 text-sm cursor-pointer"
-              >
-                Save Question
-              </button>
-            </form>
 
-            {/* Right: Timed Category Test */}
-            <div className="bg-slate-900 border border-blue-900/50 rounded-2xl p-5 space-y-4">
+              {/* 1. Grade & Subject */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">1. Select Grade</label>
+                  <select
+                    value={selectedGrade}
+                    onChange={(e) => setSelectedGrade(e.target.value)}
+                    className="w-full bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
+                  >
+                    {GRADES.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">2. Select Subject</label>
+                  <select
+                    value={selectedSubject}
+                    onChange={(e) => setSelectedSubject(e.target.value)}
+                    className="w-full bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
+                  >
+                    {SUBJECTS.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* 2. Choose Self Setup vs Assisted */}
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">3. Choose Setup Type</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSetupMode("self")}
+                    className={`py-2.5 px-3 rounded-xl text-sm font-semibold border cursor-pointer ${
+                      setupMode === "self"
+                        ? "bg-blue-600 border-blue-400 text-white"
+                        : "bg-slate-950 border-blue-900/60 text-slate-300"
+                    }`}
+                  >
+                    Self Setup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSetupMode("assisted")}
+                    className={`py-2.5 px-3 rounded-xl text-sm font-semibold border cursor-pointer ${
+                      setupMode === "assisted"
+                        ? "bg-blue-600 border-blue-400 text-white"
+                        : "bg-slate-950 border-blue-900/60 text-slate-300"
+                    }`}
+                  >
+                    Assisted (Auto-Generate)
+                  </button>
+                </div>
+              </div>
+
+              {setupMode === "self" ? (
+                <form onSubmit={handleSelfAdd} className="space-y-3 pt-1">
+                  <input
+                    type="text"
+                    placeholder="Write your question..."
+                    value={selfQuestion}
+                    onChange={(e) => setSelfQuestion(e.target.value)}
+                    className="w-full bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Write the answer..."
+                    value={selfAnswer}
+                    onChange={(e) => setSelfAnswer(e.target.value)}
+                    className="w-full bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg px-4 py-2 text-sm cursor-pointer"
+                  >
+                    Add Question to Test
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleAssistedGenerate} className="space-y-3 pt-1">
+                  <input
+                    type="text"
+                    placeholder="What do you want to study? (e.g., fractions, photosynthesis, checks and balances)"
+                    value={studyTopic}
+                    onChange={(e) => setStudyTopic(e.target.value)}
+                    className="w-full bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg px-4 py-2 text-sm cursor-pointer"
+                  >
+                    Generate Questions & Answers
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {/* Timed Test Runner */}
+            <div className="bg-slate-900 border border-blue-900/60 rounded-2xl p-5 space-y-4">
               <div className="flex items-center justify-between">
-                <div className="font-bold text-blue-200">2. Timed Test</div>
-                <div className="font-mono text-sm font-bold text-blue-400">
+                <div className="font-bold text-blue-200">Timed Test</div>
+                <div className="font-mono text-base font-bold text-blue-400">
                   {tMins}:{tSecs}
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <select
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="col-span-2 bg-slate-950 border border-blue-900/60 rounded-lg px-2 py-2 text-sm"
-                >
-                  {categories.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex gap-2">
                 <input
                   type="number"
                   min="1"
                   max="60"
-                  placeholder="Min"
                   value={testMinutes}
                   onChange={(e) => setTestMinutes(e.target.value)}
-                  title="Test time in minutes"
-                  className="bg-slate-950 border border-blue-900/60 rounded-lg px-2 py-2 text-sm"
+                  className="w-24 bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
                 />
+                <button
+                  type="button"
+                  onClick={launchTimedTest}
+                  className="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg px-4 py-2 text-sm cursor-pointer"
+                >
+                  Start Timed Test
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={startTimedTest}
-                className="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-lg py-2 text-sm cursor-pointer"
-              >
-                Start Timed Test
-              </button>
-
-              {finished && testQuestions.length > 0 ? (
+              {testDone && activeTest.length > 0 ? (
                 <div className="bg-slate-950 border border-blue-900/60 rounded-xl p-4 space-y-2">
-                  <div className="font-bold text-blue-300">Test Finished!</div>
+                  <div className="font-bold text-blue-300">Time / Test Complete</div>
                   <div className="text-2xl font-bold">
-                    Score: {score} / {testQuestions.length}
+                    Score: {score} / {activeTest.length}
                   </div>
                 </div>
-              ) : activeTestCard ? (
+              ) : currentQ ? (
                 <div className="bg-slate-950 border border-blue-900/60 rounded-xl p-4 space-y-3">
                   <div className="text-xs text-blue-400">
-                    {activeTestCard.gradeLevel} • {activeTestCard.subject} • {activeTestCard.category}
+                    {currentQ.grade} • {currentQ.subject} • Question {qIndex + 1} of {activeTest.length}
                   </div>
-                  <div className="font-semibold">{activeTestCard.question}</div>
+                  <div className="font-semibold">{currentQ.question}</div>
                   <input
                     type="text"
-                    placeholder="Type answer..."
-                    value={userAnswer}
-                    onChange={(e) => setUserAnswer(e.target.value)}
+                    placeholder="Type your answer..."
+                    value={userGuess}
+                    onChange={(e) => setUserGuess(e.target.value)}
                     className="w-full bg-slate-900 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
                   />
                   <button
                     type="button"
-                    onClick={() => setShowTestAnswer((s) => !s)}
+                    onClick={() => setRevealAnswer((r) => !r)}
                     className="text-xs text-blue-300 underline cursor-pointer"
                   >
-                    {showTestAnswer ? "Hide Answer" : "Show Answer"}
+                    {revealAnswer ? "Hide Answer" : "Show Answer"}
                   </button>
-                  {showTestAnswer && (
-                    <div className="text-sm text-blue-200 bg-slate-900 p-2 rounded-lg">
-                      {activeTestCard.answer}
+                  {revealAnswer && (
+                    <div className="text-sm text-blue-200 bg-slate-900 p-2.5 rounded-lg">
+                      {currentQ.answer}
                     </div>
                   )}
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => nextTestQuestion(false)}
+                      onClick={() => submitQuestion(false)}
                       className="flex-1 bg-slate-800 hover:bg-slate-700 rounded-lg py-2 text-xs font-semibold cursor-pointer"
                     >
                       Missed
                     </button>
                     <button
                       type="button"
-                      onClick={() => nextTestQuestion(true)}
+                      onClick={() => submitQuestion(true)}
                       className="flex-1 bg-blue-600 hover:bg-blue-500 text-white rounded-lg py-2 text-xs font-semibold cursor-pointer"
                     >
                       Got It
@@ -655,7 +741,8 @@ export default function ScholarOSPage() {
                 </div>
               ) : (
                 <div className="text-xs text-slate-400 bg-slate-950 border border-blue-950 rounded-xl p-4">
-                  Pick a category + minutes and click <span className="text-blue-300 font-semibold">Start Timed Test</span>.
+                  Add or generate questions above, pick your minutes, and click{" "}
+                  <span className="text-blue-300 font-semibold">Start Timed Test</span>.
                 </div>
               )}
             </div>
@@ -678,7 +765,7 @@ export default function ScholarOSPage() {
               />
               <input
                 type="text"
-                placeholder="Subject (e.g., German, History)"
+                placeholder="Subject"
                 value={noteSubject}
                 onChange={(e) => setNoteSubject(e.target.value)}
                 className="w-full bg-slate-950 border border-blue-900/60 rounded-lg px-3 py-2 text-sm"
